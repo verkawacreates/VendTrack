@@ -1,4 +1,5 @@
 // Contributor: Alexandra Nicole Duyan
+// Contributor: Eliza Denise Noble
 // Contributor: Nathan Zabala
 
 import {createRoot} from 'react-dom/client';
