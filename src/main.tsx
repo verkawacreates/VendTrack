@@ -1,4 +1,5 @@
 // Contributor: Alexandra Nicole Duyan
+// Contributor: Nathan Zabala
 
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
