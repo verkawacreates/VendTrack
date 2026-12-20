@@ -18,6 +18,9 @@ import {
   createSupplier,
   DomainRuleError,
   getDashboardSnapshot,
+  getShopMachines,
+  getShopSlots,
+  purchaseSlot,
   recordRestock,
   recordSale,
   resetDatabaseState,
@@ -64,6 +67,29 @@ export function createApp() {
       return;
     }
     res.json({ token: result.token, operator: result.operator });
+  });
+
+  // Customer kiosk (public, no operator login): browse Active machines and buy a slot
+  app.get('/api/shop/machines', (_req: Request, res: Response) => {
+    res.json(getShopMachines());
+  });
+
+  app.get('/api/shop/machines/:id/slots', (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id)) throw new DomainRuleError('Invalid machine ID.', 400);
+      res.json(getShopSlots(id));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/shop/purchase', (req: Request, res: Response, next: NextFunction) => {
+    try {
+      res.status(201).json(purchaseSlot(req.body ?? {}));
+    } catch (err) {
+      next(err);
+    }
   });
 
   // All data and operational routes require verified Bearer session

@@ -673,6 +673,125 @@ export function recordSale(input: {
   return { sale, sale_items: createdItems };
 }
 
+// ---------------------------------------------------------------------------
+// Customer-facing kiosk (public): browse Active machines, buy a specific slot
+// ---------------------------------------------------------------------------
+export function getShopMachines() {
+  return dbState.machines
+    .filter((m) => m.machine_status === 'Active')
+    .map((m) => {
+      const loc = dbState.locations.find((l) => l.location_id === m.location_id);
+      const slots = dbState.machine_slots.filter((s) => s.machine_id === m.machine_id);
+      return {
+        machine_id: m.machine_id,
+        serial_no: m.serial_no,
+        machine_type: m.machine_type,
+        site_name: loc?.site_name ?? 'Unknown Site',
+        address: loc ? `${loc.address}, ${loc.city}` : '',
+        total_slots: slots.length,
+        slots_in_stock: slots.filter((s) => s.quantity > 0).length,
+      };
+    });
+}
+
+export function getShopSlots(machineId: number) {
+  const machine = dbState.machines.find((m) => m.machine_id === machineId);
+  if (!machine || machine.machine_status !== 'Active') {
+    throw new DomainRuleError('This machine is not available for purchases right now.', 404);
+  }
+  return dbState.machine_slots
+    .filter((s) => s.machine_id === machineId)
+    .sort((a, b) => a.slot_no - b.slot_no)
+    .map((s) => {
+      const p = dbState.products.find((x) => x.product_id === s.product_id);
+      const c = p ? dbState.categories.find((x) => x.category_id === p.category_id) : undefined;
+      return {
+        slot_no: s.slot_no,
+        product_id: s.product_id,
+        product_name: p?.product_name ?? `Product #${s.product_id}`,
+        category_name: c?.category_name ?? '',
+        unit_price: p?.unit_price ?? 0,
+        quantity: s.quantity,
+        sold_out: s.quantity <= 0,
+      };
+    });
+}
+
+export function purchaseSlot(input: {
+  machine_id: number;
+  slot_no: number;
+  quantity?: number;
+  payment_method: PaymentMethod;
+}) {
+  const machine_id = Number(input.machine_id);
+  const slot_no = Number(input.slot_no);
+  const quantity = input.quantity === undefined ? 1 : Number(input.quantity);
+  const payment_method = input.payment_method as PaymentMethod;
+
+  const machine = dbState.machines.find((m) => m.machine_id === machine_id);
+  if (!machine) throw new DomainRuleError('Machine not found.', 404);
+  if (machine.machine_status !== 'Active') {
+    throw new DomainRuleError(
+      `BR8: Machine ${machine.serial_no} is ${machine.machine_status} and cannot sell right now.`,
+      400,
+      'BR8'
+    );
+  }
+  if (!['Cash', 'Coin', 'GCash', 'Card'].includes(payment_method)) {
+    throw new DomainRuleError('BR14: Payment method must be Cash, Coin, GCash, or Card.', 400, 'BR14');
+  }
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > 10) {
+    throw new DomainRuleError('Quantity must be a whole number from 1 to 10.', 400);
+  }
+
+  const slot = dbState.machine_slots.find((s) => s.machine_id === machine_id && s.slot_no === slot_no);
+  if (!slot) throw new DomainRuleError(`Slot ${slot_no} does not exist on this machine.`, 404);
+  const product = dbState.products.find((p) => p.product_id === slot.product_id);
+  if (!product) throw new DomainRuleError('Product for this slot was not found.', 404);
+
+  if (slot.quantity <= 0) {
+    throw new DomainRuleError(`BR9: Slot ${slot_no} (${product.product_name}) is sold out.`, 400, 'BR9');
+  }
+  if (slot.quantity < quantity) {
+    throw new DomainRuleError(
+      `BR9: Only ${slot.quantity} left in slot ${slot_no} (${product.product_name}).`,
+      400,
+      'BR9'
+    );
+  }
+
+  // BR9: deduct from the exact slot the customer chose; BR7: snapshot price
+  slot.quantity -= quantity;
+  const sale_id = dbState.counters.sale_id++;
+  const sale: Sale = {
+    sale_id,
+    machine_id,
+    sale_datetime: new Date().toISOString().slice(0, 19),
+    payment_method,
+  };
+  dbState.sales.push(sale);
+  dbState.sale_items.push({
+    sale_id,
+    product_id: product.product_id,
+    quantity,
+    unit_price_at_sale: product.unit_price,
+  });
+  persistState();
+
+  return {
+    sale_id,
+    sale_datetime: sale.sale_datetime,
+    machine_serial: machine.serial_no,
+    slot_no,
+    product_name: product.product_name,
+    quantity,
+    unit_price: product.unit_price,
+    total: product.unit_price * quantity,
+    payment_method,
+    remaining_in_slot: slot.quantity,
+  };
+}
+
 export function recordRestock(input: {
   machine_id: number;
   employee_id: number;
