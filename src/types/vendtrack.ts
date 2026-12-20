@@ -108,6 +108,7 @@ export interface AuthOperator {
   email: string;
   name: string;
   role: EmployeeRole;
+  employee_id?: number;
 }
 
 export interface AuthStatusResponse {
