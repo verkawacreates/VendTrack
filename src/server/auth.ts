@@ -13,6 +13,9 @@ interface ClaimRecord {
   role: EmployeeRole;
   salt: string;
   hash: string;
+  recoverySalt?: string;
+  recoveryHash?: string;
+  pwChangedAt?: number;
 }
 
 let memoryClaim: ClaimRecord | null = null;
@@ -75,6 +78,7 @@ export function signSessionToken(operator: AuthOperator, ttlHours = 8): string {
     email: operator.email,
     name: operator.name,
     role: operator.role,
+    iat: Date.now(),
     exp: Date.now() + ttlHours * 3600 * 1000,
   };
   const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
@@ -94,9 +98,13 @@ export function verifySessionToken(token: string | undefined): AuthOperator | nu
       email: string;
       name: string;
       role: EmployeeRole;
+      iat?: number;
       exp: number;
     };
     if (!payload.exp || Date.now() > payload.exp) return null;
+    // Sessions issued before the last password change are no longer valid
+    const claim = loadClaim();
+    if (claim?.pwChangedAt && (payload.iat ?? 0) < claim.pwChangedAt) return null;
     return { email: payload.email, name: payload.name, role: payload.role };
   } catch {
     return null;
@@ -125,7 +133,7 @@ export function getAuthStatus(req: Request): AuthStatusResponse {
 export function claimFirstRunOperator(
   emailInput: string,
   password: string
-): { ok: true; token: string; operator: AuthOperator } | { ok: false; error: string; status: number } {
+): { ok: true; token: string; operator: AuthOperator; recoveryCode: string } | { ok: false; error: string; status: number } {
   const mode = getAuthMode();
   if (mode !== 'unclaimed') {
     return { ok: false, error: 'Operator credentials are already configured.', status: 409 };
@@ -141,17 +149,23 @@ export function claimFirstRunOperator(
     name: 'Fleet Administrator',
     role: 'Administrator',
   };
+  const recoveryCode = generateRecoveryCode();
+  const recoverySalt = crypto.randomBytes(16).toString('hex');
   saveClaim({
     email: operator.email,
     name: operator.name,
     role: operator.role,
     salt,
     hash,
+    recoverySalt,
+    recoveryHash: hashPassword(normalizeRecoveryCode(recoveryCode), recoverySalt),
+    pwChangedAt: 0,
   });
   return {
     ok: true,
     token: signSessionToken(operator, 8),
     operator,
+    recoveryCode,
   };
 }
 
@@ -205,6 +219,120 @@ export function verifyOperatorLogin(
     role: claimed.role,
   };
   return { ok: true, token: signSessionToken(operator, ttl), operator };
+}
+
+
+// ---------------------------------------------------------------------------
+// Recovery code, change password, forgot password
+// ---------------------------------------------------------------------------
+const RECOVERY_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+function generateRecoveryCode(): string {
+  let raw = '';
+  for (let i = 0; i < 16; i++) raw += RECOVERY_ALPHABET[crypto.randomInt(RECOVERY_ALPHABET.length)];
+  return raw.match(/.{4}/g)!.join('-');
+}
+
+function normalizeRecoveryCode(code: string): string {
+  return String(code ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+const attempts = new Map<string, { count: number; resetAt: number }>();
+function tooManyAttempts(key: string, max = 5, windowMs = 15 * 60 * 1000): boolean {
+  const now = Date.now();
+  const rec = attempts.get(key);
+  if (!rec || now > rec.resetAt) {
+    attempts.set(key, { count: 1, resetAt: now + windowMs });
+    return false;
+  }
+  rec.count += 1;
+  return rec.count > max;
+}
+
+const ENV_MANAGED_MSG =
+  'This account password is managed by the ADMIN_PASSCODE environment variable. Change it in Vercel (Settings → Environment Variables) and redeploy.';
+
+type Fail = { ok: false; error: string; status: number };
+
+export function changeOperatorPassword(
+  operator: AuthOperator,
+  currentPassword: string,
+  newPassword: string
+): { ok: true; token: string; recoveryCode?: string } | Fail {
+  if (getAuthMode() === 'env') return { ok: false, error: ENV_MANAGED_MSG, status: 409 };
+  const claim = loadClaim();
+  if (!claim) return { ok: false, error: 'No operator password configured yet.', status: 409 };
+  if (tooManyAttempts(`change:${claim.email}`)) {
+    return { ok: false, error: 'Too many attempts. Try again in 15 minutes.', status: 429 };
+  }
+  if (!currentPassword || !safeEqualHex(hashPassword(currentPassword, claim.salt), claim.hash)) {
+    return { ok: false, error: 'Current password is incorrect.', status: 401 };
+  }
+  if (!newPassword || newPassword.length < 8) {
+    return { ok: false, error: 'New password must be at least 8 characters long.', status: 400 };
+  }
+  if (newPassword === currentPassword) {
+    return { ok: false, error: 'New password must be different from the current one.', status: 400 };
+  }
+  const salt = crypto.randomBytes(16).toString('hex');
+  let recoveryCode: string | undefined;
+  const next: ClaimRecord = { ...claim, salt, hash: hashPassword(newPassword, salt), pwChangedAt: Date.now() };
+  if (!claim.recoveryHash || !claim.recoverySalt) {
+    // Older accounts have no recovery code yet: issue one now
+    recoveryCode = generateRecoveryCode();
+    next.recoverySalt = crypto.randomBytes(16).toString('hex');
+    next.recoveryHash = hashPassword(normalizeRecoveryCode(recoveryCode), next.recoverySalt);
+  }
+  saveClaim(next);
+  attempts.delete(`change:${claim.email}`);
+  const op: AuthOperator = { email: claim.email, name: claim.name, role: claim.role };
+  return { ok: true, token: signSessionToken(op, 8), recoveryCode };
+}
+
+export function resetPasswordWithRecovery(
+  identifierInput: string,
+  recoveryCodeInput: string,
+  newPassword: string
+): { ok: true; recoveryCode: string } | Fail {
+  if (getAuthMode() === 'env') return { ok: false, error: ENV_MANAGED_MSG, status: 409 };
+  const claim = loadClaim();
+  if (!claim) {
+    return { ok: false, error: 'No operator password configured yet. Complete first-run setup first.', status: 409 };
+  }
+  if (tooManyAttempts('forgot')) {
+    return { ok: false, error: 'Too many attempts. Try again in 15 minutes.', status: 429 };
+  }
+  const identifier = (identifierInput || '').trim().toLowerCase();
+  const validIdentifier =
+    identifier === claim.email.toLowerCase() || identifier === 'admin' || identifier === 'admin@vendtrack.io';
+  if (!claim.recoveryHash || !claim.recoverySalt) {
+    return {
+      ok: false,
+      error: 'No recovery code was saved for this account. Sign in and change the password instead, or reset it in your deployment settings.',
+      status: 409,
+    };
+  }
+  const candidate = hashPassword(normalizeRecoveryCode(recoveryCodeInput), claim.recoverySalt);
+  if (!validIdentifier || !safeEqualHex(candidate, claim.recoveryHash)) {
+    return { ok: false, error: 'Email or recovery code is incorrect.', status: 401 };
+  }
+  if (!newPassword || newPassword.length < 8) {
+    return { ok: false, error: 'New password must be at least 8 characters long.', status: 400 };
+  }
+  // Recovery codes are single-use: rotate after a successful reset
+  const recoveryCode = generateRecoveryCode();
+  const salt = crypto.randomBytes(16).toString('hex');
+  const recoverySalt = crypto.randomBytes(16).toString('hex');
+  saveClaim({
+    ...claim,
+    salt,
+    hash: hashPassword(newPassword, salt),
+    recoverySalt,
+    recoveryHash: hashPassword(normalizeRecoveryCode(recoveryCode), recoverySalt),
+    pwChangedAt: Date.now(),
+  });
+  attempts.delete('forgot');
+  return { ok: true, recoveryCode };
 }
 
 export interface AuthenticatedRequest extends Request {

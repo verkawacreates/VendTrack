@@ -1,11 +1,14 @@
 import express from 'express';
 import type { NextFunction, Request, Response } from 'express';
 import {
+  changeOperatorPassword,
+  resetPasswordWithRecovery,
   claimFirstRunOperator,
   getAuthStatus,
   requireAuth,
   verifyOperatorLogin,
 } from './auth.ts';
+import type { AuthOperator } from '../types/vendtrack.ts';
 import { VENDTRACK_MYSQL_DDL } from './schemaSql.ts';
 import {
   buildCsvReport,
@@ -52,7 +55,7 @@ export function createApp() {
       res.status(result.status).json({ error: result.error });
       return;
     }
-    res.status(201).json({ token: result.token, operator: result.operator });
+    res.status(201).json({ token: result.token, operator: result.operator, recoveryCode: result.recoveryCode });
   });
 
   app.post('/api/auth/login', (req: Request, res: Response) => {
@@ -67,6 +70,20 @@ export function createApp() {
       return;
     }
     res.json({ token: result.token, operator: result.operator });
+  });
+
+  app.post('/api/auth/forgot-password', (req: Request, res: Response) => {
+    const { identifier, recovery_code, new_password } = req.body ?? {};
+    const result = resetPasswordWithRecovery(
+      String(identifier ?? ''),
+      String(recovery_code ?? ''),
+      String(new_password ?? '')
+    );
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json({ ok: true, recoveryCode: result.recoveryCode });
   });
 
   // Customer kiosk (public, no operator login): browse Active machines and buy a slot
@@ -98,12 +115,29 @@ export function createApp() {
       req.path === '/health' ||
       req.path === '/auth/status' ||
       req.path === '/auth/setup' ||
-      req.path === '/auth/login'
+      req.path === '/auth/login' ||
+      req.path === '/auth/forgot-password' ||
+      req.path.startsWith('/shop/')
     ) {
       next();
       return;
     }
     requireAuth(req, res, next);
+  });
+
+  app.post('/api/auth/change-password', (req: Request, res: Response) => {
+    const operator = (req as Request & { operator?: AuthOperator }).operator;
+    if (!operator) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    const { current_password, new_password } = req.body ?? {};
+    const result = changeOperatorPassword(operator, String(current_password ?? ''), String(new_password ?? ''));
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json({ token: result.token, recoveryCode: result.recoveryCode ?? null });
   });
 
   app.get('/api/dashboard', (_req: Request, res: Response) => {
