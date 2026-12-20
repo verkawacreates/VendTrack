@@ -1,14 +1,22 @@
 import React, { useState } from 'react';
-import { Eye, EyeOff, FileSpreadsheet, Lock, ShieldCheck } from 'lucide-react';
+import { Copy, Download, Eye, EyeOff, FileSpreadsheet, Lock, ShieldCheck, Store } from 'lucide-react';
 import type { AuthOperator, AuthStatusResponse } from '../types/vendtrack.ts';
 import { apiRequest } from '../lib/api.ts';
 
 interface LoginViewProps {
   authStatus: AuthStatusResponse;
   onAuthenticated: (token: string, operator: AuthOperator) => void;
+  notice?: string | null;
 }
 
-export function LoginView({ authStatus, onAuthenticated }: LoginViewProps) {
+export function LoginView({ authStatus, onAuthenticated, notice }: LoginViewProps) {
+  const [view, setView] = useState<'signin' | 'forgot' | 'recovery'>('signin');
+  const [recoveryCode, setRecoveryCode] = useState('');
+  const [pendingAuth, setPendingAuth] = useState<{ token: string; operator: AuthOperator } | null>(null);
+  const [resetCode, setResetCode] = useState('');
+  const [info, setInfo] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+
   const isUnclaimed = authStatus.mode === 'unclaimed';
 
   const [identifier, setIdentifier] = useState('admin@vendtrack.io');
@@ -34,11 +42,13 @@ export function LoginView({ authStatus, onAuthenticated }: LoginViewProps) {
       }
       setSubmitting(true);
       try {
-        const res = await apiRequest<{ token: string; operator: AuthOperator }>('/api/auth/setup', {
+        const res = await apiRequest<{ token: string; operator: AuthOperator; recoveryCode: string }>('/api/auth/setup', {
           method: 'POST',
           body: { email: identifier, password },
         });
-        onAuthenticated(res.token, res.operator);
+        setRecoveryCode(res.recoveryCode);
+        setPendingAuth({ token: res.token, operator: res.operator });
+        setView('recovery');
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Unable to configure operator access.');
       } finally {
@@ -58,6 +68,67 @@ export function LoginView({ authStatus, onAuthenticated }: LoginViewProps) {
       setError(err instanceof Error ? err.message : 'Sign in failed.');
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function handleForgot(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    if (password.length < 8) {
+      setError('Choose a new password of at least 8 characters.');
+      return;
+    }
+    if (password !== confirmPassword) {
+      setError('Passwords do not match.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const res = await apiRequest<{ ok: boolean; recoveryCode: string }>('/api/auth/forgot-password', {
+        method: 'POST',
+        body: { identifier, recovery_code: resetCode, new_password: password },
+      });
+      setRecoveryCode(res.recoveryCode);
+      setPendingAuth(null);
+      setInfo('Password updated. Save your NEW recovery code below, then sign in.');
+      setPassword('');
+      setConfirmPassword('');
+      setResetCode('');
+      setView('recovery');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to reset password.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function copyCode() {
+    try {
+      await navigator.clipboard.writeText(recoveryCode);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      /* clipboard unavailable */
+    }
+  }
+
+  function downloadCode() {
+    const blob = new Blob([`VendTrack recovery code\n${recoveryCode}\nKeep this private. It resets the operator password.\n`], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'vendtrack-recovery-code.txt';
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function finishRecovery() {
+    if (pendingAuth) {
+      onAuthenticated(pendingAuth.token, pendingAuth.operator);
+    } else {
+      setRecoveryCode('');
+      setInfo(null);
+      setView('signin');
     }
   }
 
@@ -109,6 +180,74 @@ export function LoginView({ authStatus, onAuthenticated }: LoginViewProps) {
       {/* Right Authentication Card */}
       <main className="bg-[#F4F7F6] flex items-center justify-center p-6 sm:p-10">
         <div className="w-full max-w-[440px] bg-white rounded-2xl border border-slate-200/90 shadow-sm p-7 sm:p-9">
+          <div className="mb-6 grid grid-cols-2 gap-1 p-1 rounded-lg bg-slate-100 text-xs font-medium">
+            <span className="h-8 rounded-md bg-white text-slate-900 shadow-xs inline-flex items-center justify-center gap-1.5">
+              <ShieldCheck className="w-3.5 h-3.5 text-[#0F766E]" /> Staff / Operator
+            </span>
+            <a
+              href="/shop"
+              className="h-8 rounded-md text-slate-600 hover:text-slate-900 inline-flex items-center justify-center gap-1.5"
+            >
+              <Store className="w-3.5 h-3.5" /> Customer
+            </a>
+          </div>
+          {notice && view === 'signin' && (
+            <div className="mb-4 rounded-xl bg-[#ECFDF9] border border-[#99F6E4] px-4 py-3 text-xs font-medium text-[#072E28]">{notice}</div>
+          )}
+          {view === 'recovery' && (
+            <div>
+              <h2 className="text-2xl font-bold text-slate-900 tracking-tight">Save your recovery code</h2>
+              <p className="mt-1.5 text-sm text-slate-500">
+                {info ?? 'This is the only way to reset the operator password if you forget it. It is shown once.'}
+              </p>
+              <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50 px-4 py-5 text-center font-mono text-xl font-semibold tracking-widest text-slate-900 select-all">
+                {recoveryCode}
+              </div>
+              <div className="mt-3 flex gap-2">
+                <button type="button" onClick={copyCode} className="flex-1 h-10 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 inline-flex items-center justify-center gap-1.5 cursor-pointer">
+                  <Copy className="w-3.5 h-3.5" /> {copied ? 'Copied' : 'Copy'}
+                </button>
+                <button type="button" onClick={downloadCode} className="flex-1 h-10 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 inline-flex items-center justify-center gap-1.5 cursor-pointer">
+                  <Download className="w-3.5 h-3.5" /> Download .txt
+                </button>
+              </div>
+              <button type="button" onClick={finishRecovery} className="w-full h-11 mt-5 rounded-lg bg-[#0F766E] hover:bg-[#0D655E] text-white text-sm font-semibold cursor-pointer">
+                {pendingAuth ? 'I saved it, enter operations' : 'I saved it, go to sign in'}
+              </button>
+            </div>
+          )}
+
+          {view === 'forgot' && (
+            <div>
+              <h2 className="text-2xl font-bold text-slate-900 tracking-tight">Reset password</h2>
+              <p className="mt-1.5 text-sm text-slate-500">Enter the recovery code you saved when the account was set up.</p>
+              {authStatus.mode === 'env' && (
+                <div className="mt-4 rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 text-xs text-amber-800 leading-relaxed">
+                  This deployment uses the ADMIN_PASSCODE environment variable, so the password is changed in Vercel
+                  (Settings, Environment Variables), then redeploy.
+                </div>
+              )}
+              {error && (
+                <div role="alert" className="mt-4 rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-xs font-medium text-red-700">{error}</div>
+              )}
+              <form onSubmit={handleForgot} className="mt-5 space-y-4">
+                <input type="text" required value={identifier} onChange={(e) => setIdentifier(e.target.value)} placeholder="admin@vendtrack.io" aria-label="Work email or username" className="w-full h-11 px-3.5 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#0F766E]/25 focus:border-[#0F766E]" />
+                <input type="text" required value={resetCode} onChange={(e) => setResetCode(e.target.value)} placeholder="XXXX-XXXX-XXXX-XXXX" aria-label="Recovery code" autoComplete="off" className="w-full h-11 px-3.5 rounded-lg border border-slate-200 text-sm font-mono tracking-wider uppercase focus:outline-none focus:ring-2 focus:ring-[#0F766E]/25 focus:border-[#0F766E]" />
+                <input type={showPassword ? 'text' : 'password'} required value={password} onChange={(e) => setPassword(e.target.value)} placeholder="New password (8+ characters)" aria-label="New password" autoComplete="new-password" className="w-full h-11 px-3.5 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#0F766E]/25 focus:border-[#0F766E]" />
+                <input type={showPassword ? 'text' : 'password'} required value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="Confirm new password" aria-label="Confirm new password" autoComplete="new-password" className="w-full h-11 px-3.5 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#0F766E]/25 focus:border-[#0F766E]" />
+                <button type="button" onClick={() => setShowPassword((p) => !p)} className="text-xs text-slate-500 hover:text-slate-800 cursor-pointer">{showPassword ? 'Hide passwords' : 'Show passwords'}</button>
+                <button type="submit" disabled={submitting} className="w-full h-11 rounded-lg bg-[#0F766E] hover:bg-[#0D655E] disabled:opacity-60 text-white text-sm font-semibold cursor-pointer">
+                  {submitting ? 'Resetting...' : 'Reset Password'}
+                </button>
+                <button type="button" onClick={() => { setView('signin'); setError(null); }} className="w-full text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer">
+                  Back to sign in
+                </button>
+              </form>
+            </div>
+          )}
+
+          {view === 'signin' && (
+            <>
           <h2 className="text-2xl font-bold text-slate-900 tracking-tight">
             {isUnclaimed ? 'Set up VendTrack Access' : 'Sign in to VendTrack'}
           </h2>
@@ -219,7 +358,13 @@ export function LoginView({ authStatus, onAuthenticated }: LoginViewProps) {
                   />
                   <span>Keep session active for 8 hours</span>
                 </label>
-                <span className="text-xs text-slate-400">{showPassword ? 'Password visible' : 'Password hidden'}</span>
+                <button
+                  type="button"
+                  onClick={() => { setView('forgot'); setError(null); setPassword(''); setConfirmPassword(''); }}
+                  className="text-xs font-medium text-[#0F766E] hover:underline cursor-pointer"
+                >
+                  Forgot password?
+                </button>
               </div>
             )}
 
@@ -235,6 +380,8 @@ export function LoginView({ authStatus, onAuthenticated }: LoginViewProps) {
                   : 'Sign In to Operations'}
             </button>
           </form>
+            </>
+          )}
         </div>
       </main>
     </div>
