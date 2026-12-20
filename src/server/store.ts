@@ -22,8 +22,14 @@ import type {
   Supplier,
 } from '../types/vendtrack.ts';
 import { createSeedState, type VendTrackDatabaseState } from './seedData.ts';
+import { dbEnabled, flushStateToDb, loadStateFromDb, setDbError } from './db.ts';
 
 const STATE_FILE = path.join('/tmp', 'vendtrack-db-state.json');
+
+/** Current Philippine time (UTC+8) as YYYY-MM-DDTHH:mm:ss, independent of the server's timezone. */
+function phNow(): string {
+  return new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 19);
+}
 
 export class DomainRuleError extends Error {
   status: number;
@@ -51,11 +57,51 @@ function loadState(): VendTrackDatabaseState {
   return createSeedState();
 }
 
+let flushChain: Promise<string | null> = Promise.resolve(null);
+
 function persistState(): void {
+  if (dbEnabled()) {
+    // Write-through to MySQL. On failure, restore memory from the database so both always agree.
+    flushChain = flushChain.then(async () => {
+      try {
+        await flushStateToDb(dbState);
+        setDbError(null);
+        return null;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        setDbError(msg);
+        try {
+          const fresh = await loadStateFromDb();
+          if (fresh) dbState = fresh;
+        } catch {
+          // keep current memory if the database is unreachable
+        }
+        return msg;
+      }
+    });
+    return;
+  }
   try {
     fs.writeFileSync(STATE_FILE, JSON.stringify(dbState), 'utf8');
   } catch {
     // Ignore on read-only FS
+  }
+}
+
+/** Resolves to an error message if the latest database write failed, otherwise null. */
+export function waitForFlush(): Promise<string | null> {
+  return flushChain;
+}
+
+/** Loads state from MySQL, or seeds an empty database with the sample dataset. */
+export async function initStore(): Promise<void> {
+  if (!dbEnabled()) return;
+  const loaded = await loadStateFromDb();
+  if (loaded) {
+    dbState = loaded;
+  } else {
+    dbState = createSeedState();
+    await flushStateToDb(dbState);
   }
 }
 
@@ -658,7 +704,7 @@ export function recordSale(input: {
   const sale: Sale = {
     sale_id,
     machine_id,
-    sale_datetime: input.sale_datetime?.trim() || new Date().toISOString().slice(0, 19),
+    sale_datetime: input.sale_datetime?.trim() || phNow(),
     payment_method,
   };
   dbState.sales.push(sale);
@@ -766,7 +812,7 @@ export function purchaseSlot(input: {
   const sale: Sale = {
     sale_id,
     machine_id,
-    sale_datetime: new Date().toISOString().slice(0, 19),
+    sale_datetime: phNow(),
     payment_method,
   };
   dbState.sales.push(sale);
@@ -800,7 +846,7 @@ export function recordRestock(input: {
 }): { restock: Restock; restock_items: RestockItem[] } {
   const machine_id = Number(input.machine_id);
   const employee_id = Number(input.employee_id);
-  const restock_date = input.restock_date?.trim() || new Date().toISOString().slice(0, 10);
+  const restock_date = input.restock_date?.trim() || phNow().slice(0, 10);
 
   const machine = dbState.machines.find((m) => m.machine_id === machine_id);
   if (!machine) throw new DomainRuleError('Machine not found.', 404);
@@ -899,7 +945,7 @@ export function createMaintenanceRequest(input: {
   const machine_id = Number(input.machine_id);
   const employee_id = Number(input.employee_id);
   const issue_description = String(input.issue_description ?? '').trim();
-  const reported_date = input.reported_date?.trim() || new Date().toISOString().slice(0, 10);
+  const reported_date = input.reported_date?.trim() || phNow().slice(0, 10);
   const repair_cost =
     input.repair_cost === null || input.repair_cost === undefined || input.repair_cost === ('' as unknown as number)
       ? null
@@ -960,7 +1006,7 @@ export function updateMaintenanceTicket(
 
   let resolved_date = input.resolved_date ? String(input.resolved_date).trim() : null;
   if (status === 'Resolved' && !resolved_date) {
-    resolved_date = new Date().toISOString().slice(0, 10);
+    resolved_date = phNow().slice(0, 10);
   }
   if (status !== 'Resolved') {
     resolved_date = null;

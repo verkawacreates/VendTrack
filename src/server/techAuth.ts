@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { AuthOperator } from '../types/vendtrack.ts';
 import { signSessionToken } from './auth.ts';
 import { getEmployeeById } from './store.ts';
+import { dbEnabled, getSetting, queueSetting } from './db.ts';
 
 const TECH_FILE = path.join('/tmp', 'vendtrack-technician-accounts.json');
 
@@ -16,8 +17,27 @@ interface TechAccount {
 
 let accounts: TechAccount[] | null = null;
 
+/** Loads technician logins from MySQL (no-op without a database). */
+export async function hydrateTech(): Promise<void> {
+  if (!dbEnabled()) return;
+  const raw = await getSetting('technician_accounts');
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) accounts = parsed as TechAccount[];
+    } catch {
+      /* ignore corrupt record */
+    }
+  }
+  if (!accounts) accounts = [];
+}
+
 function load(): TechAccount[] {
   if (accounts) return accounts;
+  if (dbEnabled()) {
+    accounts = [];
+    return accounts;
+  }
   try {
     if (fs.existsSync(TECH_FILE)) {
       const parsed = JSON.parse(fs.readFileSync(TECH_FILE, 'utf8'));
@@ -35,6 +55,10 @@ function load(): TechAccount[] {
 
 function save(next: TechAccount[]): void {
   accounts = next;
+  if (dbEnabled()) {
+    queueSetting('technician_accounts', JSON.stringify(next));
+    return;
+  }
   try {
     fs.writeFileSync(TECH_FILE, JSON.stringify(next), 'utf8');
   } catch {

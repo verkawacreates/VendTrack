@@ -3,8 +3,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { NextFunction, Request, Response } from 'express';
 import type { AuthOperator, AuthStatusResponse, EmployeeRole } from '../types/vendtrack.ts';
+import { dbEnabled, getSetting, queueSetting, setSetting } from './db.ts';
 
-const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+let SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 const CLAIM_FILE = path.join('/tmp', 'vendtrack-admin-claim.json');
 
 interface ClaimRecord {
@@ -21,8 +22,30 @@ interface ClaimRecord {
 
 let memoryClaim: ClaimRecord | null = null;
 
+/** Loads the admin login and a stable session secret from MySQL (no-op without a database). */
+export async function hydrateAuth(): Promise<void> {
+  if (!dbEnabled()) return;
+  const raw = await getSetting('admin_claim');
+  if (raw) {
+    try {
+      memoryClaim = JSON.parse(raw) as ClaimRecord;
+    } catch {
+      /* ignore corrupt record */
+    }
+  }
+  if (!process.env.SESSION_SECRET) {
+    let secret = await getSetting('session_secret');
+    if (!secret) {
+      secret = crypto.randomBytes(32).toString('hex');
+      await setSetting('session_secret', secret);
+    }
+    SESSION_SECRET = secret;
+  }
+}
+
 function loadClaim(): ClaimRecord | null {
   if (memoryClaim) return memoryClaim;
+  if (dbEnabled()) return null;
   try {
     if (fs.existsSync(CLAIM_FILE)) {
       const parsed = JSON.parse(fs.readFileSync(CLAIM_FILE, 'utf8')) as ClaimRecord;
@@ -39,6 +62,10 @@ function loadClaim(): ClaimRecord | null {
 
 function saveClaim(record: ClaimRecord): void {
   memoryClaim = record;
+  if (dbEnabled()) {
+    queueSetting('admin_claim', JSON.stringify(record));
+    return;
+  }
   try {
     fs.writeFileSync(CLAIM_FILE, JSON.stringify(record), 'utf8');
   } catch {

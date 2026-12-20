@@ -18,6 +18,8 @@ import {
   verifyTechLogin,
 } from './techAuth.ts';
 import { reservedAdminNames } from './auth.ts';
+import { ensureReady } from './bootstrap.ts';
+import { dbEnabled, getDbStatus, waitForSettings } from './db.ts';
 import { VENDTRACK_MYSQL_DDL } from './schemaSql.ts';
 import {
   buildCsvReport,
@@ -30,6 +32,7 @@ import {
   createSupplier,
   DomainRuleError,
   getDashboardSnapshot,
+  waitForFlush,
   getEmployeeById,
   getTechnicianTickets,
   updateTechnicianTicket,
@@ -52,8 +55,40 @@ export function createApp() {
   app.use(express.json({ limit: '1mb' }));
 
   // Health & Auth Status (public)
-  app.get('/api/health', (_req: Request, res: Response) => {
-    res.json({ ok: true, runtime: 'node.js', nodeVersion: process.version });
+  app.get('/api/health', async (_req: Request, res: Response) => {
+    try {
+      await ensureReady();
+    } catch {
+      /* status below reports the error */
+    }
+    const database = getDbStatus();
+    res.json({ ok: !database.enabled || database.connected, runtime: 'node.js', nodeVersion: process.version, database });
+  });
+
+  // Wait for the database on first use, and confirm each write reached MySQL before replying
+  app.use('/api', async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      await ensureReady();
+    } catch (err) {
+      res.status(503).json({ error: `Database unavailable: ${err instanceof Error ? err.message : String(err)}` });
+      return;
+    }
+    if (dbEnabled() && req.method !== 'GET') {
+      const sendJson = res.json.bind(res);
+      res.json = ((body: unknown) => {
+        Promise.all([waitForFlush(), waitForSettings()]).then(([a, b]) => {
+          const failure = a || b;
+          if (failure && res.statusCode < 400) {
+            res.status(500);
+            sendJson({ error: `Database error: ${failure}` });
+          } else {
+            sendJson(body);
+          }
+        });
+        return res;
+      }) as typeof res.json;
+    }
+    next();
   });
 
   app.get('/api/auth/status', (req: Request, res: Response) => {
