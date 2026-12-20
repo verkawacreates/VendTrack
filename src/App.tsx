@@ -9,12 +9,14 @@ import {
   Menu,
   PackageCheck,
   Receipt,
+  ShoppingCart,
   Users,
   Wrench,
   X,
 } from 'lucide-react';
 import type { AuthOperator, AuthStatusResponse, DashboardSnapshot } from './types/vendtrack.ts';
 import { apiRequest, downloadAuthorizedFile } from './lib/api.ts';
+import { printReport } from './lib/printReport.ts';
 import { LoginView } from './components/LoginView.tsx';
 import { OverviewTab, type NavTab } from './components/OverviewTab.tsx';
 import { MachinesSlotsTab } from './components/MachinesSlotsTab.tsx';
@@ -116,6 +118,15 @@ export default function App() {
     }
   }
 
+  function handlePrintReport(reportType: string) {
+    if (!dashboard) return;
+    try {
+      printReport(reportType, dashboard);
+    } catch (err) {
+      setDashError(err instanceof Error ? err.message : 'Unable to open print view.');
+    }
+  }
+
   async function handleResetDemo() {
     if (!token) return;
     const snap = await apiRequest<DashboardSnapshot>('/api/reset', {
@@ -208,6 +219,15 @@ export default function App() {
               {operator.email} · {operator.role}
             </div>
           </div>
+          <a
+            href="/shop"
+            target="_blank"
+            rel="noreferrer"
+            className="w-full flex items-center justify-center gap-2 h-9 rounded-lg border border-[#2DD4BF]/30 text-xs font-medium text-[#99F6E4] hover:bg-white/10 transition-colors"
+          >
+            <ShoppingCart className="w-3.5 h-3.5" />
+            <span>Customer Shop Page</span>
+          </a>
           <button
             type="button"
             onClick={handleSignOut}
@@ -278,6 +298,7 @@ export default function App() {
                   data={dashboard}
                   onNavigate={handleNavigate}
                   onExportCsv={handleExportCsv}
+                  onPrintPdf={handlePrintReport}
                 />
               )}
               {activeTab === 'machines' && (
@@ -302,6 +323,7 @@ export default function App() {
                   token={token}
                   onRefresh={() => fetchDashboard(token)}
                   onExportCsv={handleExportCsv}
+                  onPrintPdf={handlePrintReport}
                 />
               )}
               {activeTab === 'restocks' && (
@@ -318,6 +340,7 @@ export default function App() {
                   token={token}
                   onRefresh={() => fetchDashboard(token)}
                   onExportCsv={handleExportCsv}
+                  onPrintPdf={handlePrintReport}
                 />
               )}
               {activeTab === 'team' && (
@@ -332,6 +355,7 @@ export default function App() {
                   data={dashboard}
                   token={token}
                   onExportCsv={handleExportCsv}
+                  onPrintPdf={handlePrintReport}
                   onResetDemo={handleResetDemo}
                 />
               )}
