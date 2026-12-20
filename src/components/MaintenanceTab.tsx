@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Download } from 'lucide-react';
+import { Download, Printer } from 'lucide-react';
 import type { DashboardSnapshot, Maintenance, MaintenanceStatus } from '../types/vendtrack.ts';
 import { apiRequest, formatPhp } from '../lib/api.ts';
 import { MaintenanceStatusLabel } from './StatusText.tsx';
@@ -9,9 +9,10 @@ interface MaintenanceTabProps {
   token: string;
   onRefresh: () => Promise<void>;
   onExportCsv: (reportType: string, filename: string) => void;
+  onPrintPdf: (reportType: string) => void;
 }
 
-export function MaintenanceTab({ data, token, onRefresh, onExportCsv }: MaintenanceTabProps) {
+export function MaintenanceTab({ data, token, onRefresh, onExportCsv, onPrintPdf }: MaintenanceTabProps) {
   const technicians = useMemo(
     () => data.employees.filter((e) => e.role === 'Technician'),
     [data.employees]
@@ -346,6 +347,14 @@ export function MaintenanceTab({ data, token, onRefresh, onExportCsv }: Maintena
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>Export CSV</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onPrintPdf('repair-costs')}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>PDF / Print</span>
               </button>
             </div>
             <div className="overflow-x-auto">

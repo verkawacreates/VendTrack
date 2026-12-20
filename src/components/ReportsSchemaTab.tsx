@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check, Copy, Download, RotateCcw } from 'lucide-react';
+import { Check, Copy, Download, RotateCcw, Printer } from 'lucide-react';
 import type { DashboardSnapshot } from '../types/vendtrack.ts';
 import { downloadAuthorizedFile, formatPhp } from '../lib/api.ts';
 import { VENDTRACK_MYSQL_DDL } from '../server/schemaSql.ts';
@@ -8,6 +8,7 @@ interface ReportsSchemaTabProps {
   data: DashboardSnapshot;
   token: string;
   onExportCsv: (reportType: string, filename: string) => void;
+  onPrintPdf: (reportType: string) => void;
   onResetDemo: () => Promise<void>;
 }
 
@@ -48,6 +49,7 @@ export function ReportsSchemaTab({
   data,
   token,
   onExportCsv,
+  onPrintPdf,
   onResetDemo,
 }: ReportsSchemaTabProps) {
   const [subTab, setSubTab] = useState<'reports' | 'schema' | 'ddl'>('reports');
@@ -136,6 +138,14 @@ export function ReportsSchemaTab({
                   <Download className="w-3.5 h-3.5" />
                   <span>Download CSV</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => onPrintPdf(card.type)}
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>PDF / Print</span>
+                </button>
               </div>
             ))}
           </div>
@@ -154,6 +164,14 @@ export function ReportsSchemaTab({
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>Export CSV</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onPrintPdf('sales-per-product')}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>PDF / Print</span>
               </button>
             </div>
             <div className="overflow-x-auto">

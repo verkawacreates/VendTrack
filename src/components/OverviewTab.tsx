@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowRight, Download } from 'lucide-react';
+import { ArrowRight, Download, Printer } from 'lucide-react';
 import type { DashboardSnapshot } from '../types/vendtrack.ts';
 import { formatPhp } from '../lib/api.ts';
 import { MachineStatusLabel } from './StatusText.tsx';
@@ -18,9 +18,10 @@ interface OverviewTabProps {
   data: DashboardSnapshot;
   onNavigate: (tab: NavTab, preselectMachineId?: number) => void;
   onExportCsv: (reportType: string, filename: string) => void;
+  onPrintPdf: (reportType: string) => void;
 }
 
-export function OverviewTab({ data, onNavigate, onExportCsv }: OverviewTabProps) {
+export function OverviewTab({ data, onNavigate, onExportCsv, onPrintPdf }: OverviewTabProps) {
   const { summary, reports } = data;
   const maxMachineRev = Math.max(...reports.salesPerMachine.map((m) => m.revenue), 1);
 
@@ -86,6 +87,14 @@ export function OverviewTab({ data, onNavigate, onExportCsv }: OverviewTabProps)
             >
               <Download className="w-3.5 h-3.5" />
               <span>Export CSV</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onPrintPdf('sales-per-machine')}
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap cursor-pointer"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>PDF / Print</span>
             </button>
           </div>
 
@@ -200,6 +209,14 @@ export function OverviewTab({ data, onNavigate, onExportCsv }: OverviewTabProps)
             >
               <Download className="w-3.5 h-3.5" />
               <span>Export CSV</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onPrintPdf('low-stock')}
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap cursor-pointer"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>PDF / Print</span>
             </button>
             <button
               type="button"

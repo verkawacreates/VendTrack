@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Download, Plus, Trash2 } from 'lucide-react';
+import { Download, Plus, Trash2, Printer } from 'lucide-react';
 import type { DashboardSnapshot, PaymentMethod } from '../types/vendtrack.ts';
 import { apiRequest, formatPhp } from '../lib/api.ts';
 
@@ -8,9 +8,10 @@ interface SalesLedgerTabProps {
   token: string;
   onRefresh: () => Promise<void>;
   onExportCsv: (reportType: string, filename: string) => void;
+  onPrintPdf: (reportType: string) => void;
 }
 
-export function SalesLedgerTab({ data, token, onRefresh, onExportCsv }: SalesLedgerTabProps) {
+export function SalesLedgerTab({ data, token, onRefresh, onExportCsv, onPrintPdf }: SalesLedgerTabProps) {
   const activeMachines = useMemo(
     () => data.machines.filter((m) => m.machine_status === 'Active'),
     [data.machines]
@@ -334,6 +335,14 @@ export function SalesLedgerTab({ data, token, onRefresh, onExportCsv }: SalesLed
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>CSV</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onPrintPdf('sales-ledger')}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>PDF / Print</span>
               </button>
             </div>
           </div>
