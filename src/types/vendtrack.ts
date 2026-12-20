@@ -115,6 +115,7 @@ export interface AuthStatusResponse {
   configured: boolean;
   authenticated: boolean;
   operator: AuthOperator | null;
+  usernameCustom?: boolean;
 }
 
 export interface MachineSlotView extends MachineSlot {
