@@ -243,7 +243,7 @@ export default function App() {
             className="w-full flex items-center justify-center gap-2 h-9 rounded-lg border border-white/15 text-xs font-medium text-slate-200 hover:bg-white/10 transition-colors cursor-pointer"
           >
             <KeyRound className="w-3.5 h-3.5" />
-            <span>Change Password</span>
+            <span>Account Settings</span>
           </button>
           <button
             type="button"
@@ -299,7 +299,11 @@ export default function App() {
             token={token}
             envManaged={authStatus.mode === 'env'}
             onClose={() => setShowChangePassword(false)}
-            onTokenRefreshed={(t) => setToken(t)}
+            username={operator.email}
+            onTokenRefreshed={(t, op) => {
+              setToken(t);
+              if (op) setOperator(op);
+            }}
           />
         )}
 
