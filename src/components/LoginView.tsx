@@ -271,7 +271,9 @@ export function LoginView({ authStatus, onAuthenticated, notice }: LoginViewProp
             <p className="mt-1 text-slate-600 leading-relaxed">
               {isUnclaimed
                 ? 'Choose a password (8+ characters) for admin@vendtrack.io. For Vercel production, set ADMIN_PASSCODE in Environment Variables.'
-                : 'Sign in with admin@vendtrack.io (or admin) and your configured operator password.'}
+                : authStatus.usernameCustom
+                  ? 'Sign in with the username set for this deployment (ADMIN_USERNAME or the one you chose in Account Settings) and your operator password.'
+                  : 'Sign in with admin@vendtrack.io (or admin) and your configured operator password.'}
             </p>
           </div>
 
