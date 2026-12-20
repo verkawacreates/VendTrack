@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Copy, Download, Eye, EyeOff, FileSpreadsheet, Lock, ShieldCheck, Store } from 'lucide-react';
+import { Copy, Download, Eye, EyeOff, FileSpreadsheet, Lock, ShieldCheck, Store, Wrench } from 'lucide-react';
 import type { AuthOperator, AuthStatusResponse } from '../types/vendtrack.ts';
 import { apiRequest } from '../lib/api.ts';
 
@@ -180,10 +180,16 @@ export function LoginView({ authStatus, onAuthenticated, notice }: LoginViewProp
       {/* Right Authentication Card */}
       <main className="bg-[#F4F7F6] flex items-center justify-center p-6 sm:p-10">
         <div className="w-full max-w-[440px] bg-white rounded-2xl border border-slate-200/90 shadow-sm p-7 sm:p-9">
-          <div className="mb-6 grid grid-cols-2 gap-1 p-1 rounded-lg bg-slate-100 text-xs font-medium">
+          <div className="mb-6 grid grid-cols-3 gap-1 p-1 rounded-lg bg-slate-100 text-xs font-medium">
             <span className="h-8 rounded-md bg-white text-slate-900 shadow-xs inline-flex items-center justify-center gap-1.5">
-              <ShieldCheck className="w-3.5 h-3.5 text-[#0F766E]" /> Staff / Operator
+              <ShieldCheck className="w-3.5 h-3.5 text-[#0F766E]" /> Staff
             </span>
+            <a
+              href="/technician"
+              className="h-8 rounded-md text-slate-600 hover:text-slate-900 inline-flex items-center justify-center gap-1.5"
+            >
+              <Wrench className="w-3.5 h-3.5" /> Technician
+            </a>
             <a
               href="/shop"
               className="h-8 rounded-md text-slate-600 hover:text-slate-900 inline-flex items-center justify-center gap-1.5"
