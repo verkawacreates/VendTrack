@@ -10,6 +10,14 @@ import {
   verifyOperatorLogin,
 } from './auth.ts';
 import type { AuthOperator } from '../types/vendtrack.ts';
+import {
+  listTechAccounts,
+  removeTechAccount,
+  setTechAccount,
+  techAccountMatches,
+  verifyTechLogin,
+} from './techAuth.ts';
+import { reservedAdminNames } from './auth.ts';
 import { VENDTRACK_MYSQL_DDL } from './schemaSql.ts';
 import {
   buildCsvReport,
@@ -22,6 +30,9 @@ import {
   createSupplier,
   DomainRuleError,
   getDashboardSnapshot,
+  getEmployeeById,
+  getTechnicianTickets,
+  updateTechnicianTicket,
   getShopMachines,
   getShopSlots,
   purchaseSlot,
@@ -66,6 +77,16 @@ export function createApp() {
       String(password ?? ''),
       Boolean(remember)
     );
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json({ token: result.token, operator: result.operator });
+  });
+
+  app.post('/api/tech/login', (req: Request, res: Response) => {
+    const { username, password } = req.body ?? {};
+    const result = verifyTechLogin(String(username ?? ''), String(password ?? ''));
     if (!result.ok) {
       res.status(result.status).json({ error: result.error });
       return;
@@ -118,12 +139,80 @@ export function createApp() {
       req.path === '/auth/setup' ||
       req.path === '/auth/login' ||
       req.path === '/auth/forgot-password' ||
+      req.path === '/tech/login' ||
       req.path.startsWith('/shop/')
     ) {
       next();
       return;
     }
-    requireAuth(req, res, next);
+    requireAuth(req, res, () => {
+      const op = (req as Request & { operator?: AuthOperator }).operator;
+      if (op?.role === 'Technician' && !req.path.startsWith('/tech/')) {
+        res.status(403).json({ error: 'Technician accounts can only use the technician portal.' });
+        return;
+      }
+      next();
+    });
+  });
+
+  // Technician portal (technician sessions only)
+  function technicianOnly(req: Request, res: Response): AuthOperator | null {
+    const op = (req as Request & { operator?: AuthOperator }).operator;
+    if (
+      !op ||
+      op.role !== 'Technician' ||
+      op.employee_id === undefined ||
+      !techAccountMatches(op.employee_id, op.email)
+    ) {
+      res.status(403).json({ error: 'Technician access required.' });
+      return null;
+    }
+    return op;
+  }
+
+  app.get('/api/tech/tickets', (req: Request, res: Response) => {
+    const op = technicianOnly(req, res);
+    if (!op) return;
+    res.json({ operator: op, tickets: getTechnicianTickets(op.employee_id!) });
+  });
+
+  app.patch('/api/tech/tickets/:id', (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const op = technicianOnly(req, res);
+      if (!op) return;
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id)) throw new DomainRuleError('Invalid ticket ID.', 400);
+      const updated = updateTechnicianTicket(op.employee_id!, id, {
+        maintenance_status: req.body?.maintenance_status,
+        repair_cost: req.body?.repair_cost,
+      });
+      res.json(updated);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Admin: manage technician logins (staff sessions only; technicians are blocked above)
+  app.get('/api/technician-accounts', (_req: Request, res: Response) => {
+    res.json(listTechAccounts());
+  });
+
+  app.put('/api/technician-accounts/:employeeId', (req: Request, res: Response) => {
+    const id = Number(req.params.employeeId);
+    if (!Number.isInteger(id) || !getEmployeeById(id)) {
+      res.status(404).json({ error: 'Employee not found.' });
+      return;
+    }
+    const result = setTechAccount(id, String(req.body?.username ?? ''), String(req.body?.password ?? ''), reservedAdminNames());
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json({ username: result.username });
+  });
+
+  app.delete('/api/technician-accounts/:employeeId', (req: Request, res: Response) => {
+    res.json({ removed: removeTechAccount(Number(req.params.employeeId)) });
   });
 
   app.post('/api/auth/change-password', (req: Request, res: Response) => {

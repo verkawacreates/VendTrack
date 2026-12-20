@@ -1006,6 +1006,49 @@ export function updateMaintenanceTicket(
   return ticket;
 }
 
+
+// ---------------------------------------------------------------------------
+// Technician portal helpers
+// ---------------------------------------------------------------------------
+export function getEmployeeById(employeeId: number): Employee | undefined {
+  return dbState.employees.find((e) => e.employee_id === employeeId);
+}
+
+export function getTechnicianTickets(employeeId: number) {
+  return dbState.maintenance
+    .filter((t) => t.employee_id === employeeId)
+    .sort((a, b) => {
+      const rank = (x: Maintenance) => (x.maintenance_status === 'Resolved' ? 1 : 0);
+      return rank(a) - rank(b) || b.maintenance_id - a.maintenance_id;
+    })
+    .map((t) => {
+      const machine = dbState.machines.find((m) => m.machine_id === t.machine_id);
+      const loc = machine ? dbState.locations.find((l) => l.location_id === machine.location_id) : undefined;
+      return {
+        ...t,
+        machine_serial: machine?.serial_no ?? `Machine #${t.machine_id}`,
+        machine_model: machine?.model ?? '',
+        site_name: loc?.site_name ?? 'Unknown Site',
+        address: loc ? `${loc.address}, ${loc.city}` : '',
+      };
+    });
+}
+
+export function updateTechnicianTicket(
+  employeeId: number,
+  maintenanceId: number,
+  input: { maintenance_status: MaintenanceStatus; repair_cost?: number | null }
+): Maintenance {
+  const ticket = dbState.maintenance.find((t) => t.maintenance_id === maintenanceId);
+  if (!ticket || ticket.employee_id !== employeeId) {
+    throw new DomainRuleError('This ticket is not assigned to you.', 403);
+  }
+  return updateMaintenanceTicket(maintenanceId, {
+    maintenance_status: input.maintenance_status,
+    repair_cost: input.repair_cost,
+  });
+}
+
 function escapeCsvCell(val: unknown): string {
   const str = val === null || val === undefined ? '' : String(val);
   if (str.includes(',') || str.includes('"') || str.includes('\n')) {

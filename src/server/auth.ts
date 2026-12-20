@@ -84,6 +84,7 @@ export function signSessionToken(operator: AuthOperator, ttlHours = 8): string {
     email: operator.email,
     name: operator.name,
     role: operator.role,
+    employee_id: operator.employee_id,
     iat: Date.now(),
     exp: Date.now() + ttlHours * 3600 * 1000,
   };
@@ -104,14 +105,15 @@ export function verifySessionToken(token: string | undefined): AuthOperator | nu
       email: string;
       name: string;
       role: EmployeeRole;
+      employee_id?: number;
       iat?: number;
       exp: number;
     };
     if (!payload.exp || Date.now() > payload.exp) return null;
     // Sessions issued before the last password change are no longer valid
     const claim = loadClaim();
-    if (claim?.pwChangedAt && (payload.iat ?? 0) < claim.pwChangedAt) return null;
-    return { email: payload.email, name: payload.name, role: payload.role };
+    if (payload.role !== 'Technician' && claim?.pwChangedAt && (payload.iat ?? 0) < claim.pwChangedAt) return null;
+    return { email: payload.email, name: payload.name, role: payload.role, employee_id: payload.employee_id };
   } catch {
     return null;
   }
@@ -384,6 +386,13 @@ export function resetPasswordWithRecovery(
   });
   attempts.delete('forgot');
   return { ok: true, recoveryCode };
+}
+
+/** Usernames technicians may not take (they belong to the admin operator). */
+export function reservedAdminNames(): string[] {
+  return ['admin', 'admin@vendtrack.io', envUsername(), loadClaim()?.email.toLowerCase()].filter(
+    (v): v is string => Boolean(v)
+  );
 }
 
 export interface AuthenticatedRequest extends Request {
