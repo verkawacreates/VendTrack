@@ -133,6 +133,7 @@ export function getAuthStatus(req: Request): AuthStatusResponse {
     configured: mode !== 'unclaimed',
     authenticated: operator !== null,
     operator,
+    usernameCustom: mode === 'env' ? envUsername() !== null : mode === 'claimed' ? Boolean(loadClaim()?.usernameCustom) : false,
   };
 }
 
