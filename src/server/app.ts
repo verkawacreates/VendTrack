@@ -2,6 +2,7 @@ import express from 'express';
 import type { NextFunction, Request, Response } from 'express';
 import {
   changeOperatorPassword,
+  changeOperatorUsername,
   resetPasswordWithRecovery,
   claimFirstRunOperator,
   getAuthStatus,
@@ -138,6 +139,21 @@ export function createApp() {
       return;
     }
     res.json({ token: result.token, recoveryCode: result.recoveryCode ?? null });
+  });
+
+  app.post('/api/auth/change-username', (req: Request, res: Response) => {
+    const operator = (req as Request & { operator?: AuthOperator }).operator;
+    if (!operator) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    const { current_password, new_username } = req.body ?? {};
+    const result = changeOperatorUsername(operator, String(current_password ?? ''), String(new_username ?? ''));
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json({ token: result.token, operator: result.operator });
   });
 
   app.get('/api/dashboard', (_req: Request, res: Response) => {

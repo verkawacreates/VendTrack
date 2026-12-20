@@ -13,6 +13,7 @@ interface ClaimRecord {
   role: EmployeeRole;
   salt: string;
   hash: string;
+  usernameCustom?: boolean;
   recoverySalt?: string;
   recoveryHash?: string;
   pwChangedAt?: number;
@@ -204,10 +205,7 @@ export function verifyOperatorLogin(
     };
   }
 
-  const validIdentifier =
-    identifier === claimed.email.toLowerCase() ||
-    identifier === 'admin' ||
-    identifier === 'admin@vendtrack.io';
+  const validIdentifier = matchesIdentifier(claimed, identifier);
   const candidateHash = hashPassword(password, claimed.salt);
   if (!validIdentifier || !safeEqualHex(candidateHash, claimed.hash)) {
     return { ok: false, error: 'Invalid operator email/username or password.', status: 401 };
@@ -289,6 +287,50 @@ export function changeOperatorPassword(
   return { ok: true, token: signSessionToken(op, 8), recoveryCode };
 }
 
+
+function matchesIdentifier(claim: ClaimRecord, identifier: string): boolean {
+  if (identifier === claim.email.toLowerCase()) return true;
+  // The default aliases stop working once the operator picks their own username
+  if (claim.usernameCustom) return false;
+  return identifier === 'admin' || identifier === 'admin@vendtrack.io';
+}
+
+export function changeOperatorUsername(
+  operator: AuthOperator,
+  currentPassword: string,
+  newUsernameInput: string
+): { ok: true; token: string; operator: AuthOperator } | Fail {
+  if (getAuthMode() === 'env') {
+    return {
+      ok: false,
+      error: 'The username is fixed (admin) while ADMIN_PASSCODE is used. Switch to in-app credentials to change it.',
+      status: 409,
+    };
+  }
+  const claim = loadClaim();
+  if (!claim) return { ok: false, error: 'No operator account configured yet.', status: 409 };
+  if (tooManyAttempts(`username:${claim.email}`)) {
+    return { ok: false, error: 'Too many attempts. Try again in 15 minutes.', status: 429 };
+  }
+  if (!currentPassword || !safeEqualHex(hashPassword(currentPassword, claim.salt), claim.hash)) {
+    return { ok: false, error: 'Current password is incorrect.', status: 401 };
+  }
+  const newUsername = (newUsernameInput || '').trim().toLowerCase();
+  if (newUsername.length < 3 || newUsername.length > 40) {
+    return { ok: false, error: 'Username must be 3 to 40 characters.', status: 400 };
+  }
+  if (!/^[a-z0-9._@-]+$/.test(newUsername)) {
+    return { ok: false, error: 'Username may only use letters, numbers and . _ @ -', status: 400 };
+  }
+  if (newUsername === claim.email.toLowerCase()) {
+    return { ok: false, error: 'That is already your username.', status: 400 };
+  }
+  saveClaim({ ...claim, email: newUsername, usernameCustom: true });
+  attempts.delete(`username:${claim.email}`);
+  const op: AuthOperator = { email: newUsername, name: claim.name, role: claim.role };
+  return { ok: true, token: signSessionToken(op, 8), operator: op };
+}
+
 export function resetPasswordWithRecovery(
   identifierInput: string,
   recoveryCodeInput: string,
@@ -303,8 +345,7 @@ export function resetPasswordWithRecovery(
     return { ok: false, error: 'Too many attempts. Try again in 15 minutes.', status: 429 };
   }
   const identifier = (identifierInput || '').trim().toLowerCase();
-  const validIdentifier =
-    identifier === claim.email.toLowerCase() || identifier === 'admin' || identifier === 'admin@vendtrack.io';
+  const validIdentifier = matchesIdentifier(claim, identifier);
   if (!claim.recoveryHash || !claim.recoverySalt) {
     return {
       ok: false,
