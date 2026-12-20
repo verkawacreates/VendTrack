@@ -8,7 +8,9 @@ import {
   LogOut,
   Menu,
   PackageCheck,
+  KeyRound,
   Receipt,
+  Repeat,
   ShoppingCart,
   Users,
   Wrench,
@@ -18,6 +20,7 @@ import type { AuthOperator, AuthStatusResponse, DashboardSnapshot } from './type
 import { apiRequest, downloadAuthorizedFile } from './lib/api.ts';
 import { printReport } from './lib/printReport.ts';
 import { LoginView } from './components/LoginView.tsx';
+import { ChangePasswordModal } from './components/ChangePasswordModal.tsx';
 import { OverviewTab, type NavTab } from './components/OverviewTab.tsx';
 import { MachinesSlotsTab } from './components/MachinesSlotsTab.tsx';
 import { CatalogSupplyTab } from './components/CatalogSupplyTab.tsx';
@@ -50,6 +53,8 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
   const [selectedMachineId, setSelectedMachineId] = useState<number | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [showChangePassword, setShowChangePassword] = useState(false);
+  const [loginNotice, setLoginNotice] = useState<string | null>(null);
 
   const loadAuthStatus = useCallback(async () => {
     try {
@@ -94,10 +99,14 @@ export default function App() {
     });
   }
 
-  function handleSignOut() {
+  function handleSignOut(notice?: string) {
     setToken(null);
     setOperator(null);
     setDashboard(null);
+    setActiveTab('overview');
+    setSelectedMachineId(null);
+    setShowChangePassword(false);
+    setLoginNotice(notice ?? null);
     loadAuthStatus();
   }
 
@@ -145,7 +154,7 @@ export default function App() {
   }
 
   if (!token || !operator) {
-    return <LoginView authStatus={authStatus} onAuthenticated={handleAuthenticated} />;
+    return <LoginView authStatus={authStatus} onAuthenticated={handleAuthenticated} notice={loginNotice} />;
   }
 
   const currentNavLabel = NAV_ITEMS.find((item) => item.id === activeTab)?.label ?? 'Overview';
@@ -230,7 +239,23 @@ export default function App() {
           </a>
           <button
             type="button"
-            onClick={handleSignOut}
+            onClick={() => setShowChangePassword(true)}
+            className="w-full flex items-center justify-center gap-2 h-9 rounded-lg border border-white/15 text-xs font-medium text-slate-200 hover:bg-white/10 transition-colors cursor-pointer"
+          >
+            <KeyRound className="w-3.5 h-3.5" />
+            <span>Change Password</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleSignOut('Signed out. Sign in with another account, or switch to Customer mode.')}
+            className="w-full flex items-center justify-center gap-2 h-9 rounded-lg border border-white/15 text-xs font-medium text-slate-200 hover:bg-white/10 transition-colors cursor-pointer"
+          >
+            <Repeat className="w-3.5 h-3.5" />
+            <span>Switch Account</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleSignOut()}
             className="w-full flex items-center justify-center gap-2 h-9 rounded-lg border border-white/15 text-xs font-medium text-slate-200 hover:bg-white/10 transition-colors cursor-pointer"
           >
             <LogOut className="w-3.5 h-3.5" />
@@ -268,6 +293,15 @@ export default function App() {
             </button>
           </div>
         </header>
+
+        {showChangePassword && (
+          <ChangePasswordModal
+            token={token}
+            envManaged={authStatus.mode === 'env'}
+            onClose={() => setShowChangePassword(false)}
+            onTokenRefreshed={(t) => setToken(t)}
+          />
+        )}
 
         <main className="flex-1 p-6 lg:p-8 max-w-[1400px] w-full mx-auto">
           {dashError && (
