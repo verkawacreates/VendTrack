@@ -64,6 +64,11 @@ function safeEqualText(a: string, b: string): boolean {
   return crypto.timingSafeEqual(aBuf, bBuf);
 }
 
+function envUsername(): string | null {
+  const v = process.env.ADMIN_USERNAME?.trim().toLowerCase();
+  return v ? v : null;
+}
+
 export function getAuthMode(): 'env' | 'claimed' | 'unclaimed' {
   if (process.env.ADMIN_PASSCODE && process.env.ADMIN_PASSCODE.trim().length > 0) {
     return 'env';
@@ -184,12 +189,15 @@ export function verifyOperatorLogin(
   const ttl = remember8h ? 8 : 2;
 
   if (envPasscode && envPasscode.length > 0) {
-    const validIdentifier = identifier === 'admin@vendtrack.io' || identifier === 'admin';
+    const customName = envUsername();
+    const validIdentifier = customName
+      ? identifier === customName
+      : identifier === 'admin@vendtrack.io' || identifier === 'admin';
     if (!validIdentifier || !safeEqualText(password, envPasscode)) {
       return { ok: false, error: 'Invalid operator email/username or password.', status: 401 };
     }
     const operator: AuthOperator = {
-      email: 'admin@vendtrack.io',
+      email: customName ?? 'admin@vendtrack.io',
       name: 'Fleet Administrator',
       role: 'Administrator',
     };
@@ -303,7 +311,8 @@ export function changeOperatorUsername(
   if (getAuthMode() === 'env') {
     return {
       ok: false,
-      error: 'The username is fixed (admin) while ADMIN_PASSCODE is used. Switch to in-app credentials to change it.',
+      error:
+        'The username is set by the ADMIN_USERNAME environment variable. Change it in Vercel (Settings → Environment Variables) and redeploy.',
       status: 409,
     };
   }
