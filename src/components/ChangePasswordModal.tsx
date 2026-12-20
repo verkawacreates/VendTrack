@@ -101,7 +101,9 @@ export function ChangePasswordModal({ token, envManaged, username, onClose, onTo
         {tab === 'username' ? (
           envManaged ? (
             <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3 leading-relaxed">
-              The username is fixed (<b>admin</b>) while the ADMIN_PASSCODE environment variable is used.
+              The username comes from the <b>ADMIN_USERNAME</b> environment variable (default: admin). To change it,
+              open Vercel, Settings, Environment Variables, set ADMIN_USERNAME to the name you want, then redeploy.
+              Sign in again with the new name.
             </p>
           ) : nameDone ? (
             <div className="space-y-3">
