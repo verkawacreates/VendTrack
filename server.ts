@@ -4,11 +4,20 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApp } from './src/server/app.ts';
+import { ensureReady } from './src/server/bootstrap.ts';
+import { getDbStatus } from './src/server/db.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 async function startServer() {
+  try {
+    await ensureReady();
+    const db = getDbStatus();
+    console.log(db.enabled ? `Database connected: ${db.database} @ ${db.host}` : 'No database configured: running in memory.');
+  } catch (err) {
+    console.error('Database connection failed:', err instanceof Error ? err.message : err);
+  }
   const app = createApp();
   const isProd = process.env.NODE_ENV === 'production';
   const port = Number(process.env.PORT) || 3000;
